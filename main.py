@@ -56,34 +56,54 @@ def main():
         ]
     )
 
-    response = client.models.generate_content(
-        model="gemini-2.0-flash-001",
-        contents=messages,
-        config=types.GenerateContentConfig(
-            tools=[available_functions],
-            system_instruction=system_prompt,
-        )
-    )
-    
-    if verbose:
-        print(f"User prompt: {prompt}")
-        print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
-        print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+    for i in range(0, 19):
+        print(i)
+        try:
+            response = client.models.generate_content(
+                model="gemini-2.0-flash-001",
+                contents=messages,
+                config=types.GenerateContentConfig(
+                    tools=[available_functions],
+                    system_instruction=system_prompt,
+                )
+            )
+
+            for candidate in response.candidates:
+                messages.append(candidate.content)
+
+            function_responses = []
+            if response.function_calls:
+                for function_call_part in response.function_calls:
+                    function_call_result = call_function(function_call_part)
+                    if not function_call_result.parts or not function_call_result.parts[0].function_response:
+                        raise Exception("Expected response from function, but recieved none.")
+                    
+                    function_responses.append(function_call_result.parts[0])
+
+                    if verbose:
+                        print(f"-> {function_call_result.function_response.response}")
+
+                if not function_responses:
+                    raise Exception("no function responses generated, exiting.")
 
 
-    if len(response.function_calls) > 0:
-        for function_call_part in response.function_calls:
-            function_response = call_function(function_call_part).parts[0].function_response.response
-            if not function_response:
-                raise Exception("Expected response from function, but recieved none.")
+            messages.append(types.Content(role="user", parts=function_responses))
 
-            if verbose:
-                print(f"-> {function_response}") 
-            
-    else:
-        print(
-            response.text
-        )
+            if not response.function_calls and response.text:
+                if verbose:
+                    print(f"User prompt: {prompt}")
+                    print(f"Prompt tokens: {response.usage_metadata.prompt_token_count}")
+                    print(f"Response tokens: {response.usage_metadata.candidates_token_count}")
+                else:
+                    print(
+                        response.text
+                    )
+                break
+
+        except Exception as e:
+            print(f"Error: {e}")
+            break
+
 
 def call_function(function_call_part, verbose=False):
     work_dir = "./calculator"
